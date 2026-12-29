@@ -7,6 +7,21 @@ const COLORS = ['#6366f1', '#06b6d4', '#818cf8', '#22d3ee', '#a855f7', '#38bdf8'
                 '#4f46e5', '#14b8a6', '#c084fc', '#0ea5e9', '#64748b', '#34d399'];
 const view = { q: '', sort: 'new', tab: 'all', page: 1 };
 
+const PAGE_BACKGROUNDS = {
+  login: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1920&q=80',
+  list: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1920&q=80',
+  create: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1920&q=80',
+  poll: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1920&q=80',
+  results: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1920&q=80',
+};
+
+let onPageBgChange = null;
+function setPageTheme(pageName) {
+  const key = PAGE_BACKGROUNDS[pageName] ? pageName : 'list';
+  document.body.dataset.page = key;
+  if (typeof onPageBgChange === 'function') onPageBgChange(PAGE_BACKGROUNDS[key]);
+}
+
 /* ---------- Storage ---------- */
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) || fallback; }
@@ -35,6 +50,79 @@ function toast(msg, error = false) {
 const isClosed = (p) => p.endDate && new Date(p.endDate) < new Date();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
+
+/* ---------- In-page celebration animation after login ---------- */
+function playLoginCelebration(name) {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    toast('Welcome back, ' + name + '!');
+    return;
+  }
+
+  const banner = document.createElement('div');
+  banner.className = 'welcome-banner';
+  banner.textContent = `Welcome, ${name}! Login successful`;
+  document.body.appendChild(banner);
+  setTimeout(() => banner.remove(), 2500);
+
+  const existing = document.getElementById('celebrate-canvas');
+  if (existing) existing.remove();
+
+  const canvas = document.createElement('canvas');
+  canvas.id = 'celebrate-canvas';
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const palette = ['#6366f1', '#06b6d4', '#22d3ee', '#a855f7', '#34d399', '#f8fafc'];
+  const particles = Array.from({ length: 110 }, (_, idx) => {
+    const burst = idx < 45;
+    const angle = burst ? (Math.random() * Math.PI * 2) : (-Math.PI / 2 + (Math.random() - 0.5) * 0.9);
+    const speed = burst ? (3 + Math.random() * 8) : (4 + Math.random() * 7);
+    return {
+      x: burst ? w * 0.5 : Math.random() * w,
+      y: burst ? h * 0.36 : h * 0.15 + Math.random() * 40,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - (burst ? 2 : 0),
+      size: 5 + Math.random() * 7,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.25,
+      color: palette[idx % palette.length],
+      life: 1,
+      decay: 0.008 + Math.random() * 0.009,
+    };
+  });
+
+  function step() {
+    ctx.clearRect(0, 0, w, h);
+    let alive = 0;
+    for (const p of particles) {
+      if (p.life <= 0) continue;
+      alive++;
+      p.vy += 0.16;
+      p.vx *= 0.99;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      p.life -= p.decay;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
+      ctx.restore();
+    }
+    if (alive > 0) requestAnimationFrame(step);
+    else canvas.remove();
+  }
+  requestAnimationFrame(step);
+}
 
 /* ---------- Modal (confirm dialog) ---------- */
 function confirmModal(message, onYes) {
@@ -83,7 +171,6 @@ async function hashPassword(password, salt) {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  // Fallback for plain http pages, where crypto.subtle is not available
   let h = 5381;
   for (const ch of text) h = ((h << 5) + h + ch.charCodeAt(0)) | 0;
   return 'f' + (h >>> 0).toString(16);
@@ -91,29 +178,34 @@ async function hashPassword(password, salt) {
 
 function startSession(email, name) {
   localStorage.setItem(SESSION_KEY, JSON.stringify({ email, name }));
-  toast('Welcome, ' + name + '!');
   const target = afterLogin || '#/';
   afterLogin = null;
   go(target);
+  playLoginCelebration(name);
 }
 
 function renderNav() {
   const s = getSession();
-  document.getElementById('nav').innerHTML = `
+  const nav = document.getElementById('nav');
+  if (!s) {
+    nav.innerHTML = `<a href="#/login">Login</a>`;
+    return;
+  }
+  nav.innerHTML = `
     <a href="#/">Polls</a>
     <a href="#/create">Create</a>
-    ${s
-      ? `<span class="user-chip">${esc(s.name)}</span><button class="nav-btn" id="logoutBtn">Logout</button>`
-      : '<a href="#/login">Login</a>'}`;
+    <span class="user-chip">${esc(s.name)}</span>
+    <button class="nav-btn" id="logoutBtn">Logout</button>`;
   const out = document.getElementById('logoutBtn');
   if (out) out.onclick = () => {
     localStorage.removeItem(SESSION_KEY);
     toast('Logged out');
-    go('#/');
+    go('#/login');
   };
 }
 
 function authPage(mode = 'login') {
+  setPageTheme('login');
   const isLogin = mode === 'login';
   app.innerHTML = `
     <div class="card auth-card">
@@ -121,7 +213,8 @@ function authPage(mode = 'login') {
         <button data-mode="login" class="${isLogin ? 'active' : ''}">Login</button>
         <button data-mode="register" class="${isLogin ? '' : 'active'}">Register</button>
       </div>
-      <h2>${isLogin ? 'Welcome back' : 'Create your account'}</h2>
+      <h2>${isLogin ? 'Sign in to PollHub' : 'Create your account'}</h2>
+      <p class="auth-sub">${isLogin ? 'Please sign in to view polls, create surveys, and vote.' : 'Register once to start creating and answering polls.'}</p>
       <form id="authForm" novalidate>
         ${isLogin ? '' : '<label class="field">Name<input type="text" name="name" maxlength="40" autocomplete="name"></label>'}
         <label class="field">Email ID
@@ -186,24 +279,29 @@ function authPage(mode = 'login') {
   };
 }
 
-/* ---------- Router ---------- */
-const PROTECTED = ['create', 'poll'];   // pages that need a login
-
+/* ---------- Router (Login required on open) ---------- */
 function route() {
   const [, page, id] = (location.hash || '#/').split('/');
-  renderNav();
-  window.scrollTo(0, 0);
+  const session = getSession();
 
-  if (PROTECTED.includes(page) && !getSession()) {
-    afterLogin = location.hash;
-    toast('Please login first', true);
-    location.hash = '#/login';
+  if (!session) {
+    if (location.hash && location.hash !== '#/login') {
+      afterLogin = location.hash;
+    }
+    if (location.hash !== '#/login') {
+      location.replace('#/login');
+    }
+    setPageTheme('login');
+    renderNav();
+    window.scrollTo(0, 0);
+    authPage('login');
     return;
   }
 
-  if (page === 'login') {
-    if (getSession()) go('#/'); else authPage('login');
-  }
+  renderNav();
+  window.scrollTo(0, 0);
+
+  if (page === 'login') go('#/');
   else if (page === 'create') createPage();
   else if (page === 'poll') pollPage(id);
   else if (page === 'results') resultsPage(id);
@@ -214,6 +312,7 @@ route();
 
 /* ---------- Poll list: search, sort, tabs, pagination ---------- */
 function listPage() {
+  setPageTheme('list');
   app.innerHTML = `
     <h1>Polls &amp; Surveys</h1>
     <div class="toolbar">
@@ -299,6 +398,7 @@ function renderList() {
 
 /* ---------- Create poll (with live preview) ---------- */
 function createPage() {
+  setPageTheme('create');
   app.innerHTML = `
     <h1>Create a poll or survey</h1>
     <form id="createForm" class="card">
@@ -396,6 +496,7 @@ function createPage() {
 
 /* ---------- Take a poll: step by step with progress bar ---------- */
 function pollPage(id) {
+  setPageTheme('poll');
   const poll = getPolls().find((p) => p.id === id);
   if (!poll) { app.innerHTML = '<p>Poll not found. <a href="#/">Back</a></p>'; return; }
   if (isClosed(poll) || getVoted()[id]) { location.hash = '#/results/' + id; return; }
@@ -513,6 +614,7 @@ function drawDonut(canvas, counts) {
 }
 
 function resultsPage(id) {
+  setPageTheme('results');
   const poll = getPolls().find((p) => p.id === id);
   if (!poll) { app.innerHTML = '<p>Poll not found. <a href="#/">Back</a></p>'; return; }
   if (poll.hideResults && !getVoted()[id] && !isClosed(poll)) {
@@ -597,23 +699,23 @@ function resultsPage(id) {
 /* ---------- Ripple distortion background (plain WebGL, no libraries) ---------- */
 (function () {
   const OPTIONS = {
-    src: '',               // path to your own background image, e.g. 'images/background.jpg'. Empty = built-in pattern
-    brushSize: 150,        // size of each ripple (px)
-    strength: 0.2,         // how much the picture bends
-    swirl: 1,              // twist of the distortion
-    rings: 4,              // number of rings inside a ripple
-    spread: 5,             // how far a ripple grows
-    fade: 3,               // seconds a ripple lasts
-    spacing: 15,           // px the cursor must move to make a new ripple
-    dispersion: 0,         // red / blue colour split (0 to 1)
-    glint: 0,              // shiny highlight on the ripples (0 to 1)
-    tint: '#6366f1',       // colour added inside ripples
-    tintAmount: 0.14,      // 0 = no tint
-    grayscale: false,      // true = black and white picture
+    src: '',
+    brushSize: 150,
+    strength: 0.16,
+    swirl: 1,
+    rings: 4,
+    spread: 5,
+    fade: 3,
+    spacing: 15,
+    dispersion: 0,
+    glint: 0,
+    tint: '#6366f1',
+    tintAmount: 0.14,
+    grayscale: false,
     highlightColor: '#ffffff',
-    trigger: 'hover',      // 'hover', 'click' or 'both'
-    clickStrength: 2,      // size of a click ripple
-    quality: 'low',        // 'low', 'medium' or 'high'
+    trigger: 'hover',
+    clickStrength: 2,
+    quality: 'low',
     enabled: true,
   };
 
@@ -627,9 +729,8 @@ function resultsPage(id) {
   canvas.id = 'ripple-bg';
   document.body.insertBefore(canvas, document.body.firstChild);
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
-  if (!gl) { canvas.remove(); return; }       // no WebGL: the normal page background is used
+  if (!gl) { canvas.remove(); return; }
 
-  /* ----- shaders ----- */
   const PRECISION = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -732,7 +833,6 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
 }`;
 
-  /* ----- small WebGL helpers ----- */
   function compile(type, source) {
     const sh = gl.createShader(type);
     gl.shaderSource(sh, source);
@@ -781,10 +881,10 @@ void main() {
   const quadBuf = makeBuffer([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
   const triBuf = makeBuffer([-1, -1, 3, -1, -1, 3]);
 
-  /* ----- background picture (your image, or a built-in subtle dark pattern) ----- */
   const imageTex = makeTexture();
   let textureSize = [1, 1];
   let needsRender = true;
+  let activeBgUrl = '';
 
   function uploadImage(source, w, h) {
     gl.bindTexture(gl.TEXTURE_2D, imageTex);
@@ -804,7 +904,7 @@ void main() {
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const colors = ['#6366f1', '#06b6d4', '#334155'];
     g.lineWidth = 2; g.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    for (let i = 0; i < 26; i++) {                 // subtle geometric shapes
+    for (let i = 0; i < 26; i++) {
       const x = rnd() * W, y = rnd() * H, s = 60 + rnd() * 110;
       g.globalAlpha = 0.08;
       g.fillStyle = colors[i % 3];
@@ -815,7 +915,7 @@ void main() {
       g.fill(); g.stroke();
     }
     g.globalAlpha = 1;
-    g.fillStyle = 'rgba(148, 163, 184, 0.12)';       // subtle dot grid
+    g.fillStyle = 'rgba(148, 163, 184, 0.12)';
     for (let y = 14; y < H; y += 28) for (let x = 14; x < W; x += 28) {
       g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill();
     }
@@ -823,14 +923,17 @@ void main() {
   }
 
   uploadImage(patternCanvas(), 1600, 1000);
-  if (OPTIONS.src) {
+
+  onPageBgChange = (url) => {
+    if (!url || url === activeBgUrl) return;
+    activeBgUrl = url;
     const image = new Image();
     image.crossOrigin = 'anonymous';
     image.onload = () => uploadImage(image, image.naturalWidth || 1, image.naturalHeight || 1);
-    image.src = OPTIONS.src;                       // if it fails to load, the pattern stays
-  }
+    image.src = url;
+  };
+  onPageBgChange(PAGE_BACKGROUNDS[document.body.dataset.page] || PAGE_BACKGROUNDS.login);
 
-  /* ----- ripple field (a small texture the ripples are drawn into) ----- */
   const dispTex = makeTexture();
   const fbo = gl.createFramebuffer();
   let width = 1, height = 1, fieldW = 2, fieldH = 2;
@@ -854,7 +957,6 @@ void main() {
   resize();
   window.addEventListener('resize', resize);
 
-  /* ----- ripples ----- */
   const waves = Array.from({ length: MAX_WAVES }, () => ({
     x: 0, y: 0, scale: START_SCALE, target: START_SCALE, size: 1, opacity: 0,
   }));
@@ -874,7 +976,7 @@ void main() {
   let previousX = 0, previousY = 0;
   window.addEventListener('pointermove', (e) => {
     if (!OPTIONS.enabled || reduceMotion || OPTIONS.trigger === 'click') return;
-    const x = e.clientX, y = height - e.clientY;     // WebGL y goes upwards
+    const x = e.clientX, y = height - e.clientY;
     const step = Math.max(1, OPTIONS.spacing);
     if (Math.abs(x - previousX) > step || Math.abs(y - previousY) > step) {
       setNewWave(x, y, 1);
@@ -886,7 +988,6 @@ void main() {
     setNewWave(e.clientX, height - e.clientY, Math.max(1, OPTIONS.clickStrength));
   }, { passive: true });
 
-  /* ----- draw loop ----- */
   let previousTime = 0;
   function loop(now) {
     requestAnimationFrame(loop);
@@ -903,10 +1004,9 @@ void main() {
       wave.scale += (wave.target - wave.scale) * growth;
       if (wave.opacity < 0.002) wave.opacity = 0; else active++;
     }
-    if (!active && !needsRender) return;             // nothing moving: skip drawing
+    if (!active && !needsRender) return;
     needsRender = active > 0;
 
-    // 1. draw every ripple into the small field texture (added together)
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, fieldW, fieldH);
     gl.clearColor(0, 0, 0, 1);
@@ -930,7 +1030,6 @@ void main() {
       gl.disable(gl.BLEND);
     }
 
-    // 2. draw the picture, bent by the ripple field
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(compP.prog);
