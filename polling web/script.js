@@ -8,11 +8,11 @@ const COLORS = ['#6366f1', '#06b6d4', '#818cf8', '#22d3ee', '#a855f7', '#38bdf8'
 const view = { q: '', sort: 'new', tab: 'all', page: 1 };
 
 const PAGE_BACKGROUNDS = {
-  login: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1920&q=80',
-  list: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1920&q=80',
-  create: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1920&q=80',
-  poll: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1920&q=80',
-  results: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1920&q=80',
+  login: 'assets/black-hole.jpg',
+  list: 'assets/purple-nebula.jpg',
+  create: 'assets/milky-way-1.jpg',
+  poll: 'assets/milky-way-2.jpg',
+  results: 'assets/milky-way-2.jpg',
 };
 
 let onPageBgChange = null;
@@ -900,25 +900,6 @@ void main() {
     c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.fillStyle = '#0f172a'; g.fillRect(0, 0, W, H);
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const colors = ['#6366f1', '#06b6d4', '#334155'];
-    g.lineWidth = 2; g.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    for (let i = 0; i < 26; i++) {
-      const x = rnd() * W, y = rnd() * H, s = 60 + rnd() * 110;
-      g.globalAlpha = 0.08;
-      g.fillStyle = colors[i % 3];
-      g.beginPath();
-      if (i % 3 === 0) g.arc(x, y, s / 2, 0, Math.PI * 2);
-      else if (i % 3 === 1) g.rect(x - s / 2, y - s / 2, s, s);
-      else { g.moveTo(x, y - s / 2); g.lineTo(x + s / 2, y + s / 2); g.lineTo(x - s / 2, y + s / 2); g.closePath(); }
-      g.fill(); g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = 'rgba(148, 163, 184, 0.12)';
-    for (let y = 14; y < H; y += 28) for (let x = 14; x < W; x += 28) {
-      g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill();
-    }
     return c;
   }
 
@@ -928,7 +909,6 @@ void main() {
     if (!url || url === activeBgUrl) return;
     activeBgUrl = url;
     const image = new Image();
-    image.crossOrigin = 'anonymous';
     image.onload = () => uploadImage(image, image.naturalWidth || 1, image.naturalHeight || 1);
     image.src = url;
   };
