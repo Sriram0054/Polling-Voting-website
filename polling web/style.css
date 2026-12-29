@@ -23,8 +23,8 @@
   --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
   --radius: 14px;
   --radius-sm: 9px;
-  --page-bg-image: none;
-  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.84) 0%, rgba(15, 23, 42, 0.94) 100%);
+  --page-bg-image: url("assets/black-hole.jpg");
+  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.76) 0%, rgba(15, 23, 42, 0.9) 100%);
 }
 
 * { box-sizing: border-box; }
@@ -40,7 +40,7 @@ body {
   position: relative;
 }
 
-/* Per-page professional backdrop */
+/* Per-page space backdrop */
 body::before {
   content: "";
   position: fixed;
@@ -58,24 +58,24 @@ body::before {
 }
 
 body[data-page="login"] {
-  --page-bg-image: url("https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1920&q=80");
-  --page-overlay: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(30, 41, 59, 0.82) 100%);
+  --page-bg-image: url("assets/black-hole.jpg");
+  --page-overlay: linear-gradient(135deg, rgba(15, 23, 42, 0.78) 0%, rgba(30, 41, 59, 0.74) 100%);
 }
 body[data-page="list"] {
-  --page-bg-image: url("https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1920&q=80");
-  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.86) 0%, rgba(15, 23, 42, 0.95) 100%);
+  --page-bg-image: url("assets/purple-nebula.jpg");
+  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(15, 23, 42, 0.9) 100%);
 }
 body[data-page="create"] {
-  --page-bg-image: url("https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1920&q=80");
-  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.87) 0%, rgba(15, 23, 42, 0.95) 100%);
+  --page-bg-image: url("assets/milky-way-1.jpg");
+  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.8) 0%, rgba(15, 23, 42, 0.92) 100%);
 }
 body[data-page="poll"] {
-  --page-bg-image: url("https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1920&q=80");
-  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.86) 0%, rgba(15, 23, 42, 0.95) 100%);
+  --page-bg-image: url("assets/milky-way-2.jpg");
+  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(15, 23, 42, 0.9) 100%);
 }
 body[data-page="results"] {
-  --page-bg-image: url("https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1920&q=80");
-  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.86) 0%, rgba(15, 23, 42, 0.95) 100%);
+  --page-bg-image: url("assets/milky-way-2.jpg");
+  --page-overlay: linear-gradient(180deg, rgba(15, 23, 42, 0.8) 0%, rgba(15, 23, 42, 0.92) 100%);
 }
 
 a { color: var(--accent); font-weight: 600; text-decoration: none; transition: color 0.15s ease; }
@@ -619,7 +619,7 @@ details.card[open] summary { margin-bottom: 10px; }
   display: block;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.42;
+  opacity: 0.36;
 }
 
 /* ---------- Mobile ---------- */
