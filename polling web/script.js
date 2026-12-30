@@ -28,7 +28,7 @@ function read(key, fallback) {
   catch (e) { return fallback; }
 }
 const getPolls = () => read(POLLS_KEY, []);
-const savePolls = (p) => localStorage.setItem(POLLS_KEY, JSON.stringify(p));
+const savePolls = (p) => { localStorage.setItem(POLLS_KEY, JSON.stringify(p)); renderBreakingBar(); };
 const getVoted = () => read(votedKey(), {});
 const markVoted = (id) => {
   const v = getVoted(); v[id] = true;
@@ -50,6 +50,47 @@ function toast(msg, error = false) {
 const isClosed = (p) => p.endDate && new Date(p.endDate) < new Date();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const spinner = '<div class="spinner" aria-label="Loading"></div>';
+
+/* ---------- Breaking-news neon label ---------- */
+function renderBreakingBar() {
+  const bar = document.getElementById('breaking-bar');
+  if (!bar) return;
+
+  const session = getSession();
+  const polls = getPolls();
+  if (!session || !polls.length) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+
+  const latest = polls[polls.length - 1];
+  const closed = isClosed(latest);
+  const statusText = closed ? 'LIST CLOSED' : 'LIVE RELEASE';
+
+  bar.hidden = false;
+  bar.setAttribute('role', 'button');
+  bar.setAttribute('tabindex', '0');
+  bar.setAttribute('aria-label', `Open voting list: ${latest.title}`);
+  const safeTitle = esc(latest.title);
+    bar.innerHTML = `
+      <span class="breaking-tag ${closed ? 'closed' : ''}">${statusText}</span>
+      <span class="breaking-track">
+        <span class="breaking-marquee">
+          <span class="breaking-title">${safeTitle}</span>
+          <span class="breaking-title" aria-hidden="true">${safeTitle}</span>
+        </span>
+      </span>
+      <span class="breaking-meta">View list &rarr;</span>`;
+  const openList = () => go('#/');
+  bar.onclick = openList;
+  bar.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openList();
+    }
+  };
+}
 
 /* ---------- In-page celebration animation after login ---------- */
 function playLoginCelebration(name) {
@@ -124,7 +165,7 @@ function playLoginCelebration(name) {
   requestAnimationFrame(step);
 }
 
-/* ---------- Modal (confirm dialog) ---------- */
+/* ---------- Modal ---------- */
 function confirmModal(message, onYes) {
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
@@ -147,10 +188,10 @@ function confirmModal(message, onYes) {
   overlay.querySelector('#mNo').focus();
 }
 
-/* ---------- Login / Register (accounts are saved in this browser) ---------- */
+/* ---------- Login / Register ---------- */
 const USERS_KEY = 'pollhub_users';
 const SESSION_KEY = 'pollhub_session';
-let afterLogin = null;   // page to open after a successful login
+let afterLogin = null;
 
 const getUsers = () => read(USERS_KEY, {});
 const getSession = () => read(SESSION_KEY, null);
@@ -279,26 +320,24 @@ function authPage(mode = 'login') {
   };
 }
 
-/* ---------- Router (Login required on open) ---------- */
+/* ---------- Router ---------- */
 function route() {
   const [, page, id] = (location.hash || '#/').split('/');
   const session = getSession();
 
   if (!session) {
-    if (location.hash && location.hash !== '#/login') {
-      afterLogin = location.hash;
-    }
-    if (location.hash !== '#/login') {
-      location.replace('#/login');
-    }
+    if (location.hash && location.hash !== '#/login') afterLogin = location.hash;
+    if (location.hash !== '#/login') location.replace('#/login');
     setPageTheme('login');
     renderNav();
+    renderBreakingBar();
     window.scrollTo(0, 0);
     authPage('login');
     return;
   }
 
   renderNav();
+  renderBreakingBar();
   window.scrollTo(0, 0);
 
   if (page === 'login') go('#/');
@@ -310,7 +349,7 @@ function route() {
 window.addEventListener('hashchange', route);
 route();
 
-/* ---------- Poll list: search, sort, tabs, pagination ---------- */
+/* ---------- Poll list ---------- */
 function listPage() {
   setPageTheme('list');
   app.innerHTML = `
@@ -332,7 +371,7 @@ function listPage() {
   document.getElementById('search').oninput = (e) => { view.q = e.target.value; view.page = 1; renderList(); };
   sort.onchange = () => { view.sort = sort.value; view.page = 1; renderList(); };
 
-  setTimeout(() => { if (document.getElementById('list')) renderList(); }, 250);
+  setTimeout(() => { if (document.getElementById('list')) renderList(); }, 200);
 }
 
 function renderList() {
@@ -378,7 +417,7 @@ function renderList() {
         </div>
         ${p.description ? `<p>${esc(p.description)}</p>` : ''}
         <div class="actions">
-          ${closed || voted[p.id] ? '' : `<a class="btn" href="#/poll/${p.id}">Take part</a>`}
+          ${closed ? '' : `<a class="btn" href="#/poll/${p.id}">${voted[p.id] ? 'Vote again' : 'Take part'}</a>`}
           ${blocked ? '' : `<a class="btn secondary" href="#/results/${p.id}">Results</a>`}
         </div>
       </div>`;
@@ -396,7 +435,7 @@ function renderList() {
   }
 }
 
-/* ---------- Create poll (with live preview) ---------- */
+/* ---------- Create poll ---------- */
 function createPage() {
   setPageTheme('create');
   app.innerHTML = `
@@ -429,8 +468,7 @@ function createPage() {
       const text = div.querySelector('.q-text').value.trim() || '(empty question)';
       return `<li>${esc(text)} <span class="pill">${TYPE_NAMES[div.querySelector('.q-type').value]}</span></li>`;
     }).join('');
-    document.getElementById('preview').innerHTML =
-      `<h2>${esc(title)}</h2><ol>${items}</ol>`;
+    document.getElementById('preview').innerHTML = `<h2>${esc(title)}</h2><ol>${items}</ol>`;
   }
 
   function addQuestion() {
@@ -450,9 +488,7 @@ function createPage() {
       <textarea class="q-options" rows="3" placeholder="One option per line (at least 2)"></textarea>`;
     const type = div.querySelector('.q-type');
     const opts = div.querySelector('.q-options');
-    type.onchange = () => {
-      opts.style.display = ['single', 'multiple'].includes(type.value) ? '' : 'none';
-    };
+    type.onchange = () => { opts.style.display = ['single', 'multiple'].includes(type.value) ? '' : 'none'; };
     div.querySelector('.link').onclick = () => {
       if (box.children.length > 1) { div.remove(); updatePreview(); }
       else toast('Keep at least one question', true);
@@ -494,12 +530,12 @@ function createPage() {
   };
 }
 
-/* ---------- Take a poll: step by step with progress bar ---------- */
+/* ---------- Take a poll ---------- */
 function pollPage(id) {
   setPageTheme('poll');
   const poll = getPolls().find((p) => p.id === id);
   if (!poll) { app.innerHTML = '<p>Poll not found. <a href="#/">Back</a></p>'; return; }
-  if (isClosed(poll) || getVoted()[id]) { location.hash = '#/results/' + id; return; }
+  if (isClosed(poll)) { toast('This poll is closed', true); location.hash = '#/results/' + id; return; }
 
   const n = poll.questions.length;
   const answers = [];
@@ -552,10 +588,7 @@ function pollPage(id) {
       </div>`;
 
     const rng = document.getElementById('rng');
-    if (rng) rng.oninput = () => {
-      rng.dataset.touched = '1';
-      document.getElementById('rv').textContent = rng.value;
-    };
+    if (rng) rng.oninput = () => { rng.dataset.touched = '1'; document.getElementById('rv').textContent = rng.value; };
 
     const back = document.getElementById('back');
     if (back) back.onclick = () => {
@@ -580,7 +613,7 @@ function pollPage(id) {
   render();
 }
 
-/* ---------- Results: bars + donut chart + accordion ---------- */
+/* ---------- Results ---------- */
 function bar(label, count, total, color) {
   const pct = total ? Math.round((count / total) * 100) : 0;
   return `<div class="bar-label"><span>${esc(label)}</span><span>${count} (${pct}%)</span></div>
@@ -594,8 +627,7 @@ function drawDonut(canvas, counts) {
   ctx.clearRect(0, 0, size, size);
   ctx.lineWidth = 2; ctx.strokeStyle = '#0f172a';
   if (!total) {
-    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.stroke();
   } else {
     let start = -Math.PI / 2;
     counts.forEach((n, i) => {
@@ -606,8 +638,7 @@ function drawDonut(canvas, counts) {
       start = end;
     });
   }
-  ctx.beginPath(); ctx.arc(c, c, r * 0.52, 0, Math.PI * 2);
-  ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(c, c, r * 0.52, 0, Math.PI * 2); ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#f8fafc'; ctx.font = '800 22px system-ui'; ctx.textAlign = 'center';
   ctx.fillText(total, c, c + 4);
   ctx.font = '600 11px system-ui'; ctx.fillText('votes', c, c + 20);
@@ -635,8 +666,7 @@ function resultsPage(id) {
       donuts.push({ i, counts });
       body = `<div class="chart-row">
         <canvas id="c${i}" width="180" height="180"></canvas>
-        <div class="chart-bars">${q.options.map((o, j) =>
-          bar(o, counts[j], answers.length, COLORS[j % COLORS.length])).join('')}</div>
+        <div class="chart-bars">${q.options.map((o, j) => bar(o, counts[j], answers.length, COLORS[j % COLORS.length])).join('')}</div>
       </div>`;
     } else if (q.type === 'rating') {
       const dist = [0, 0, 0, 0, 0];
@@ -696,17 +726,16 @@ function resultsPage(id) {
     });
 }
 
-/* ---------- Ripple distortion background (plain WebGL, no libraries) ---------- */
+/* ---------- Ripple distortion background (WebGL) ---------- */
 (function () {
   const OPTIONS = {
-    src: '',
     brushSize: 150,
     strength: 0.16,
     swirl: 1,
     rings: 4,
     spread: 5,
     fade: 3,
-    spacing: 15,
+    spacing: 8,
     dispersion: 0,
     glint: 0,
     tint: '#6366f1',
@@ -800,7 +829,6 @@ vec2 coverUV(vec2 uv) {
 void main() {
   float amount = texture2D(uDisplacement, vUv).r;
   vec2 base = coverUV(vUv);
-
   float theta = amount * uSwirl * TAU;
   vec2 dir = vec2(sin(theta), cos(theta));
   vec2 push = dir * amount * uStrength;
@@ -814,13 +842,8 @@ void main() {
   } else {
     color = texture2D(uTexture, base + push).rgb;
   }
-
-  if (uGrayscale > 0.001) {
-    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), uGrayscale);
-  }
-  if (uTintAmount > 0.001) {
-    color = mix(color, color * uTint * 1.9, clamp(amount * 1.6, 0.0, 1.0) * uTintAmount);
-  }
+  if (uGrayscale > 0.001) color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), uGrayscale);
+  if (uTintAmount > 0.001) color = mix(color, color * uTint * 1.9, clamp(amount * 1.6, 0.0, 1.0) * uTintAmount);
   if (uGlint > 0.001) {
     float ex = texture2D(uDisplacement, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uDisplacement, vUv - vec2(uTexel.x, 0.0)).r;
     float ey = texture2D(uDisplacement, vUv + vec2(0.0, uTexel.y)).r - texture2D(uDisplacement, vUv - vec2(0.0, uTexel.y)).r;
@@ -837,7 +860,6 @@ void main() {
     const sh = gl.createShader(type);
     gl.shaderSource(sh, source);
     gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
     return sh;
   }
   function makeProgram(vs, fs, uniformNames) {
@@ -845,7 +867,6 @@ void main() {
     gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
     gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(prog));
     const u = {};
     uniformNames.forEach((n) => { u[n] = gl.getUniformLocation(prog, n); });
     return { prog, u, pos: gl.getAttribLocation(prog, 'position') };
@@ -886,7 +907,17 @@ void main() {
   let needsRender = true;
   let activeBgUrl = '';
 
+  function patternCanvas() {
+    const W = 1600, H = 1000;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0f172a'; g.fillRect(0, 0, W, H);
+    return c;
+  }
+
   function uploadImage(source, w, h) {
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, imageTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
@@ -894,42 +925,22 @@ void main() {
     needsRender = true;
   }
 
-  function patternCanvas() {
-    const W = 1600, H = 1000;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.fillStyle = '#0f172a'; g.fillRect(0, 0, W, H);
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const colors = ['#6366f1', '#06b6d4', '#334155'];
-    g.lineWidth = 2; g.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    for (let i = 0; i < 26; i++) {
-      const x = rnd() * W, y = rnd() * H, s = 60 + rnd() * 110;
-      g.globalAlpha = 0.08;
-      g.fillStyle = colors[i % 3];
-      g.beginPath();
-      if (i % 3 === 0) g.arc(x, y, s / 2, 0, Math.PI * 2);
-      else if (i % 3 === 1) g.rect(x - s / 2, y - s / 2, s, s);
-      else { g.moveTo(x, y - s / 2); g.lineTo(x + s / 2, y + s / 2); g.lineTo(x - s / 2, y + s / 2); g.closePath(); }
-      g.fill(); g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = 'rgba(148, 163, 184, 0.12)';
-    for (let y = 14; y < H; y += 28) for (let x = 14; x < W; x += 28) {
-      g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill();
-    }
-    return c;
-  }
-
   uploadImage(patternCanvas(), 1600, 1000);
 
   onPageBgChange = (url) => {
-    if (!url || url === activeBgUrl) return;
+    if (!url) return;
     activeBgUrl = url;
     const image = new Image();
     image.crossOrigin = 'anonymous';
-    image.onload = () => uploadImage(image, image.naturalWidth || 1600, image.naturalHeight || 1000);
+    image.onload = () => {
+      if (activeBgUrl !== url) return;
+      uploadImage(image, image.naturalWidth || 1600, image.naturalHeight || 1000);
+    };
+    image.onerror = () => {
+      if (activeBgUrl !== url) return;
+      const fallback = patternCanvas();
+      uploadImage(fallback, fallback.width, fallback.height);
+    };
     image.src = url;
   };
   onPageBgChange(PAGE_BACKGROUNDS[document.body.dataset.page] || PAGE_BACKGROUNDS.login);

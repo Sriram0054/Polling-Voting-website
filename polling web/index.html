@@ -1,19 +1,22 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PollHub - Polling and Survey</title>
+  <title>PollHub</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="login">
   <header class="topbar">
-   <a class="brand" href="#/">PollHub</a>
-   <nav id="nav"></nav>
+    <a class="brand" href="#/">PollHub</a>
+    <nav id="nav"></nav>
   </header>
+
   <div id="breaking-bar" class="breaking-bar" hidden></div>
+
   <main id="app" class="container"></main>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <script src="script.js"></script>
 </body>
 </html>
