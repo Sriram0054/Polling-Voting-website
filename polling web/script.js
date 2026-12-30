@@ -1067,3 +1067,279 @@ void main() {
   }
   requestAnimationFrame(loop);
 })();
+/* ---------- Electric Border for Text Boxes (Vanilla WebGL2) ---------- */
+(function () {
+  const ARCS = 4;
+  const PULSES = 3;
+  const MARGIN = 64;
+  const PIXEL_BUDGET = 3e6;
+  const SURGE_SPEED = 560;
+  const HALF_PI = Math.PI / 2;
+
+  const VERTEX = `#version 300 es
+  const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+  void main() { gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0); }`;
+
+  const FRAGMENT = `#version 300 es
+  precision highp float;
+  precision highp int;
+  uniform vec2 uSize;
+  uniform float uRatio;
+  uniform vec2 uCenter;
+  uniform vec2 uHalf;
+  uniform float uRadius;
+  uniform vec3 uParam;
+  uniform float uPerimeter;
+  uniform vec4 uCells;
+  uniform vec2 uSoft;
+  uniform float uTime;
+  uniform float uPower;
+  uniform float uReveal;
+  uniform vec3 uHover;
+  uniform float uHoverRadius;
+  uniform vec4 uPulses[${PULSES}];
+  uniform vec3 uCore;
+  uniform vec3 uGlowColor;
+  uniform float uIntensity;
+  uniform float uGlow;
+  uniform float uThickness;
+  uniform float uStrands;
+  uniform float uChaos;
+  uniform float uSpread;
+  uniform float uFlicker;
+  uniform float uInk;
+  uniform vec4 uArcEnds[${ARCS}];
+  uniform vec4 uArcShape[${ARCS}];
+  out vec4 fragColor;
+
+  uint scramble(uint x) {
+    x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u; return x;
+  }
+  vec2 slant(uint x, uint y, uint seed) {
+    uint h = scramble(x * 0x8da6b343u + y * 0xd8163841u + seed * 0xcb1ab31fu);
+    return vec2(uvec2(h, h >> 8u) & 255u) / 127.5 - 1.0;
+  }
+  vec2 ring(vec2 p, float period, uint seed) {
+    vec2 i = floor(p), f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float du = 30.0 * f.x * f.x * (f.x * (f.x - 2.0) + 1.0);
+    uint x0 = uint(mod(i.x, period)), x1 = uint(mod(i.x + 1.0, period)), y0 = uint(i.y + 65536.0);
+    vec2 ga = slant(x0, y0, seed), gb = slant(x1, y0, seed);
+    vec2 gc = slant(x0, y0 + 1u, seed), gd = slant(x1, y0 + 1u, seed);
+    float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0));
+    float vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
+    float k = va - vb - vc + vd;
+    return vec2(
+      va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k,
+      ga.x + u.x * (gb.x - ga.x) + u.y * (gc.x - ga.x) + u.x * u.y * (ga.x - gb.x - gc.x + gd.x) + du * (vb - va + u.y * k)
+    );
+  }
+  float wobble(float x, uint seed) { return ring(vec2(x, 0.5), 1048576.0, seed).x; }
+  vec2 frameAt(vec2 p) {
+    vec2 inner = max(uHalf - uRadius, 0.0), q = abs(p) - inner;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+    float quarter = uPerimeter * 0.25; vec2 v = abs(p) - uParam.xy; float t;
+    if (v.x > 0.0 && v.y > 0.0) t = uParam.x + uParam.z * atan(v.x, v.y);
+    else if (v.x > v.y) t = uParam.x + 1.5707963 * uParam.z + uParam.y - abs(p.y);
+    else t = abs(p.x);
+    t = clamp(t, 0.0, quarter);
+    float s = p.x >= 0.0 ? (p.y < 0.0 ? t : 2.0 * quarter - t) : (p.y < 0.0 ? 4.0 * quarter - t : 2.0 * quarter + t);
+    return vec2(s, d);
+  }
+  vec2 glowShape(float line, float spread, float w) {
+    float x = abs(line), y = abs(spread);
+    return vec2(exp(-x * x / (w * w * 0.5)) + exp(-y / (w * 2.2)) * 0.6, exp(-y / (w * 4.5)) * 0.5);
+  }
+  void addArc(vec2 p, vec4 ends, vec4 info, float t, inout vec3 light, inout float energy, inout float hot) {
+    if (info.y < 0.002) return;
+    vec2 ab = ends.zw - ends.xy; float len = max(length(ab), 1.0);
+    vec2 dir = ab / len, rel = p - ends.xy;
+    float along = dot(rel, dir), side = dot(rel, vec2(-dir.y, dir.x));
+    float margin = abs(info.x) + (0.6 + uChaos) * (2.0 + len * 0.08) + uThickness * 12.0 + 10.0;
+    if (along < -margin || along > len + margin || abs(side) > margin) return;
+    float u = clamp(along / len, 0.0, 1.0), taper = sin(3.14159265 * u);
+    float settle = smoothstep(0.0, 0.15, u) * smoothstep(1.0, 0.85, u);
+    float bendSlope = 3.14159265 / len * cos(3.14159265 * u) * settle;
+    float beyond = max(-along, 0.0) + max(along - len, 0.0);
+    for (int c = 0; c < 2; c++) {
+      uint seed = uint(info.z * 131.0) + uint(c) * 29u + 7u;
+      float jag = 0.0, jagSlope = 0.0, wave = max(len * 0.3, 14.0);
+      float weight = (0.6 + uChaos) * (1.5 + len * 0.05) * (c == 0 ? 1.0 : 1.5);
+      for (int o = 0; o < 3; o++) {
+        vec2 n = ring(vec2(along / wave + info.z * 3.0, t * (1.4 + float(o) * 1.1)), 1048576.0, seed + uint(o));
+        jag += n.x * weight; jagSlope += n.y * weight / wave; wave *= 0.42; weight *= 0.4;
+      }
+      float offset = (info.x + jag) * taper;
+      float across = (side - offset) / sqrt(1.0 + pow((info.x + jag) * bendSlope + jagSlope * taper * settle, 2.0));
+      float gap = length(vec2(beyond, across)), w = uThickness * (c == 0 ? 0.9 : 0.6);
+      vec2 g = glowShape(gap, gap, w); float k = info.y * (c == 0 ? 1.0 : 0.45);
+      light += (uCore * g.x + uGlowColor * g.y * uGlow) * k;
+      energy += (g.x + g.y * uGlow) * k;
+      hot += exp(-gap * gap / (w * w * 0.16)) * k * (c == 0 ? 1.0 : 0.0);
+    }
+  }
+  void main() {
+    vec2 p = vec2(gl_FragCoord.x / uRatio, uSize.y - gl_FragCoord.y / uRatio);
+    vec2 frame = frameAt(p - uCenter);
+    float s = frame.x, d = frame.y, t = uTime;
+    vec3 light = vec3(0.0); float energy = 0.0, hot = 0.0;
+    float along = min(s, uPerimeter - s);
+    float front = uReveal * (uPerimeter * 0.5 + 80.0);
+    float shown = smoothstep(front, front - 70.0, along) * uPower;
+    vec2 toHover = p - uHover.xy;
+    float heat = uHover.z * exp(-dot(toHover, toHover) / (uHoverRadius * uHoverRadius));
+    float surge = 0.0;
+    for (int i = 0; i < ${PULSES}; i++) {
+      vec4 pulse = uPulses[i]; if (pulse.z <= 0.0) continue;
+      float gap = min(abs(s - pulse.x), uPerimeter - abs(s - pulse.x));
+      float wave = (gap - pulse.y * ${SURGE_SPEED}.0) / 46.0;
+      surge += exp(-wave * wave) * pulse.z * exp(-pulse.y * 1.2);
+    }
+    heat = min(heat * 0.7 + surge * 0.8, 1.2);
+    vec2 inset = min(p, uSize - p);
+    float frameFade = smoothstep(0.0, 14.0, min(inset.x, inset.y));
+    float edge = abs(d), inward = d < 0.0 ? exp(d / 14.0) : 1.0;
+    float bloom = (exp(-edge / 3.0) * 0.1 + exp(-edge / 16.0) * 0.05 * inward) * uGlow * (1.0 + heat * 0.6) * shown;
+    light += uGlowColor * bloom; energy += bloom;
+    float bendAmp = uSpread * 16.0 * (1.0 + heat * 0.35), rippleAmp = uSpread * 6.0 * (1.0 + heat * 0.3);
+    float crinkleAmp = uChaos * 4.5 * (1.0 + heat * 0.3);
+    float squeeze = min(1.0, 34.0 / max((bendAmp + rippleAmp) * 1.6 + crinkleAmp, 1e-3));
+    bendAmp *= squeeze; rippleAmp *= squeeze; crinkleAmp *= squeeze;
+    float reach = (bendAmp * 1.9 + rippleAmp + crinkleAmp * 1.6) * 1.3 + uThickness * 14.0 + 8.0;
+    if (edge < reach && shown > 0.0) {
+      float fade = smoothstep(reach, reach * 0.55, edge), count = min(uStrands + heat * 1.2, 6.0), slopeScale = 1.0 / uPerimeter;
+      for (int i = 0; i < 6; i++) {
+        float fi = float(i); if (fi >= ceil(count)) break;
+        float present = clamp(count - fi, 0.0, 1.0); uint seed = uint(i) * 7u + 3u;
+        float lead = i == 0 ? 1.0 : 0.0, range = mix(1.35 + fi * 0.18, 0.7, lead), x = s * slopeScale;
+        vec2 a = ring(vec2(x * uCells.x, t * 0.7 + fi * 3.1), uCells.x, seed);
+        vec2 b = ring(vec2(x * uCells.y, t * 1.9 + fi * 1.7), uCells.y, seed + 1u);
+        vec2 c = ring(vec2(x * uCells.z, t * 4.6 + fi * 0.9), uCells.z, seed + 2u);
+        vec2 e = ring(vec2(x * uCells.w, t * 6.8), uCells.w, seed + 3u);
+        float offset = (a.x * bendAmp + b.x * rippleAmp) * range + (c.x + e.x * 0.35) * crinkleAmp;
+        float slope = ((a.y * uCells.x * bendAmp + b.y * uCells.y * rippleAmp) * range + (c.y * uCells.z + e.y * 0.35 * uCells.w) * crinkleAmp) * slopeScale;
+        float drift = lead > 0.5 ? 0.0 : wobble(fi * 7.3, seed + 9u) * 2.5 * uSpread; offset += drift;
+        float across = (d - offset) / sqrt(1.0 + slope * slope), spread = d - a.x * bendAmp * range - drift;
+        float swell = 0.5 + 0.5 * ring(vec2(x * uSoft.y, t * 2.0 + fi * 5.1), uSoft.y, seed + 8u).x;
+        float w = uThickness * mix(0.55, 1.0, lead) * (0.5 + swell);
+        float vis = mix(0.3 + 0.45 * smoothstep(-0.25, 0.2, ring(vec2(x * uSoft.x, t * 0.5 + fi * 3.7), uSoft.x, seed + 5u).x), 1.0, lead);
+        float spark = 1.0 - uFlicker * 0.3 * (0.5 + 0.5 * wobble(t * 13.0 + fi * 2.3, seed + 6u));
+        float weight = max(vis, heat * 0.6) * spark * fade * present * (0.7 + 0.6 * swell);
+        vec2 g = glowShape(across, spread, w) * weight; g.y *= inward;
+        float haze = uGlow * (1.0 + heat * 0.5) * (1.0 - uInk * 0.7);
+        light += uCore * g.x + uGlowColor * g.y * haze; energy += g.x + g.y * haze;
+        hot += exp(-across * across / (w * w * 0.16)) * lead * weight;
+      }
+      light *= shown; energy *= shown; hot *= shown;
+    }
+    for (int i = 0; i < ${ARCS}; i++) addArc(p, uArcEnds[i], uArcShape[i], t, light, energy, hot);
+    float gain = uIntensity * (1.0 + uFlicker * 0.5 * wobble(t * 4.6 + 7.0, 3u)) * (1.0 + heat * 0.25) * 1.4;
+    light *= frameFade; energy *= frameFade; hot *= frameFade;
+    float alpha = 1.0 - exp(-energy * gain);
+    vec3 color = mix(1.0 - exp(-light * gain), alpha * light / max(energy, 1e-4), uInk);
+    fragColor = vec4(clamp(color, 0.0, alpha), alpha);
+  }`;
+
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const pathOf = (w, h, r) => {
+    const hx = Math.max(1, w / 2), hy = Math.max(1, h / 2);
+    const cr = clamp(r, 0, Math.min(hx, hy));
+    const vr = Math.min(cr + 48, Math.min(hx, hy));
+    const ax = hx - vr, ay = hy - vr, quarter = ax + ay + HALF_PI * vr;
+    return { hx, hy, r: cr, vr, ax, ay, quarter, perimeter: quarter * 4 };
+  };
+
+  function wrapTextBox(input) {
+    if (input.dataset.electricBox || input.closest('.electric-field')) return;
+    input.dataset.electricBox = '1';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'electric-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'electric-field__canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(canvas);
+
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
+    if (!gl) { wrap.classList.add('electric-fallback'); canvas.remove(); return; }
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+    };
+    const vs = compile(gl.VERTEX_SHADER, VERTEX), fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+    const prog = vs && fs ? gl.createProgram() : null;
+    if (!prog) { wrap.classList.add('electric-fallback'); canvas.remove(); return; }
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { wrap.classList.add('electric-fallback'); canvas.remove(); return; }
+
+    const u = {};
+    for (let i = 0; i < gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i++) {
+      const info = gl.getActiveUniform(prog, i);
+      if (info) u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(prog, info.name);
+    }
+
+    const vao = gl.createVertexArray();
+    const arcEnds = new Float32Array(ARCS * 4), arcShape = new Float32Array(ARCS * 4), pulseData = new Float32Array(PULSES * 4);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let size = { w: 1, h: 1, ratio: 1 }, path = pathOf(1, 1, 10);
+    let focused = false, power = 0.25, time = Math.random() * 100, last = performance.now();
+
+    input.addEventListener('focus', () => { focused = true; });
+    input.addEventListener('blur', () => { focused = false; });
+
+    const resize = () => {
+      const w = Math.max(1, wrap.offsetWidth), h = Math.max(1, wrap.offsetHeight);
+      const cw = w + MARGIN * 2, ch = h + MARGIN * 2;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (cw * ch)));
+      canvas.width = Math.max(1, Math.round(cw * ratio)); canvas.height = Math.max(1, Math.round(ch * ratio));
+      canvas.style.width = `${cw}px`; canvas.style.height = `${ch}px`;
+      size = { w, h, ratio: canvas.width / cw };
+      path = pathOf(w, h, 10);
+    };
+    const ro = new ResizeObserver(resize); ro.observe(wrap); resize();
+
+    function frame(now) {
+      if (!wrap.isConnected) { ro.disconnect(); if (!gl.isContextLost()) { gl.deleteVertexArray(vao); gl.deleteProgram(prog); } return; }
+      requestAnimationFrame(frame);
+      const dt = clamp((now - last) / 1000 || 0, 0, 0.05); last = now;
+      time += dt * (focused ? 1.25 : 0.7) * (reduced ? 0.2 : 1);
+      power += ((focused ? 1 : 0.28) - power) * (1 - Math.exp(-dt / 0.18));
+
+      const cw = size.w + MARGIN * 2, ch = size.h + MARGIN * 2;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.uniform2f(u.uSize, cw, ch); gl.uniform1f(u.uRatio, size.ratio);
+      gl.uniform2f(u.uCenter, cw / 2, ch / 2); gl.uniform2f(u.uHalf, path.hx, path.hy);
+      gl.uniform1f(u.uRadius, path.r); gl.uniform3f(u.uParam, path.ax, path.ay, path.vr);
+      gl.uniform1f(u.uPerimeter, path.perimeter);
+      gl.uniform4f(u.uCells, Math.max(1, Math.round(path.perimeter / 75)), Math.max(2, Math.round(path.perimeter / 25)), Math.max(3, Math.round(path.perimeter / 9)), Math.max(4, Math.round(path.perimeter / 4)));
+      gl.uniform2f(u.uSoft, Math.max(1, Math.round(path.perimeter / 150)), Math.max(1, Math.round(path.perimeter / 50)));
+      gl.uniform1f(u.uTime, time); gl.uniform1f(u.uPower, power); gl.uniform1f(u.uReveal, 1);
+      gl.uniform3f(u.uHover, cw / 2, ch / 2, focused ? 0.6 : 0); gl.uniform1f(u.uHoverRadius, 90);
+      gl.uniform4fv(u.uPulses, pulseData);
+      gl.uniform3f(u.uCore, 0.77, 0.99, 1.0); gl.uniform3f(u.uGlowColor, 0.49, 0.98, 1.0);
+      gl.uniform1f(u.uIntensity, focused ? 0.95 : 0.45); gl.uniform1f(u.uGlow, focused ? 0.75 : 0.4);
+      gl.uniform1f(u.uThickness, focused ? 1.5 : 1.0); gl.uniform1f(u.uStrands, 3);
+      gl.uniform1f(u.uChaos, 0.45); gl.uniform1f(u.uSpread, 0.35);
+      gl.uniform1f(u.uFlicker, reduced ? 0 : 0.4); gl.uniform1f(u.uInk, 0);
+      gl.uniform4fv(u.uArcEnds, arcEnds); gl.uniform4fv(u.uArcShape, arcShape);
+      gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function applyElectricTextBoxes() {
+    document
+      .querySelectorAll('input[type="text"], input[type="email"], input[type="password"], input[type="datetime-local"], textarea')
+      .forEach(wrapTextBox);
+  }
+
+  const mo = new MutationObserver(applyElectricTextBoxes);
+  mo.observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
+  applyElectricTextBoxes();
+})();

@@ -485,3 +485,46 @@ details.card[open] summary { margin-bottom: 10px; }
   .breaking-bar { top: 58px; padding: 8px 14px; gap: 8px; }
   .breaking-meta { display: none; }
 }
+/* ---------- Electric Border for Text Boxes ---------- */
+.electric-field {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  isolation: isolate;
+  border-radius: 10px;
+}
+
+.electric-field > input,
+.electric-field > textarea {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin-top: 0 !important;
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(125, 249, 255, 0.28);
+  border-radius: 10px;
+}
+
+.electric-field > input:focus,
+.electric-field > textarea:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.electric-field__canvas {
+  position: absolute;
+  top: -64px;
+  left: -64px;
+  pointer-events: none;
+  z-index: 2;
+  display: block;
+}
+
+/* Fallback if WebGL2 isn't available */
+.electric-field.electric-fallback > input:focus,
+.electric-field.electric-fallback > textarea:focus {
+  border-color: #7df9ff;
+  box-shadow: 0 0 12px rgba(125, 249, 255, 0.45);
+}
