@@ -354,6 +354,7 @@ function listPage() {
   setPageTheme('list');
   app.innerHTML = `
     <h1>Polls &amp; Surveys</h1>
+    <div id="orbitWrap" class="orbit-section"></div>
     <div class="toolbar">
       <input type="text" id="search" placeholder="Search polls..." value="${esc(view.q)}">
       <select id="sort">
@@ -433,6 +434,7 @@ function renderList() {
     document.getElementById('prev').onclick = () => { view.page--; renderList(); };
     document.getElementById('next').onclick = () => { view.page++; renderList(); };
   }
+  mountPollOrbit(document.getElementById('orbitWrap'), polls);
 }
 
 /* ---------- Create poll ---------- */
@@ -1343,3 +1345,189 @@ void main() {
   mo.observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
   applyElectricTextBoxes();
 })();
+/* ---------- Orbit Poll Carousel (Vanilla JS) ---------- */
+function mountPollOrbit(container, polls) {
+  if (!container || !polls.length) {
+    if (container) container.innerHTML = '';
+    return;
+  }
+
+  const SAMPLES = 360;
+  const FRONT_GROW = 0.22;
+  const BACK_SHRINK = 0.36;
+  const BACK_DIM = 0.5;
+  const duration = 34; // seconds per full orbit
+  const cardW = 166;
+  const cardH = 92;
+
+  const baseW = 820;
+  const baseH = 290;
+  const cx = baseW / 2;
+  const cy = baseH / 2;
+  const rx = 315;
+  const ry = 88;
+  const rotDeg = -6;
+  const rad = (rotDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const pathD = `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy}`;
+
+  container.innerHTML = `
+    <div class="orbit-container" id="pollOrbit">
+      <svg class="orbit-path-svg" viewBox="0 0 ${baseW} ${baseH}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <path d="${pathD}" fill="none" stroke="rgba(125,249,255,0.28)" stroke-width="1.5" stroke-dasharray="6 8"
+          transform="rotate(${rotDeg} ${cx} ${cy})" />
+      </svg>
+      ${polls.map((p, i) => {
+        const closed = isClosed(p);
+        return `
+          <div class="orbit-item" data-orbit-item="${i}" role="button" tabindex="0" aria-label="Open poll ${esc(p.title)}">
+            <div class="orbit-item-inner">
+              <div class="orbit-poll-title">${esc(p.title)}</div>
+              <div class="orbit-poll-meta">
+                <span>${p.responses.length} votes</span>
+                <span class="orbit-status ${closed ? 'closed' : ''}">${closed ? 'Closed' : 'Open'}</span>
+              </div>
+            </div>
+          </div>`;
+      }).join('')}
+      <div class="orbit-center-content">
+        <div class="orbit-center-badge">${polls.length} Poll${polls.length === 1 ? '' : 's'}</div>
+      </div>
+    </div>`;
+
+  const root = container.querySelector('#pollOrbit');
+  const items = Array.from(root.querySelectorAll('[data-orbit-item]'));
+  const lut = new Float32Array(SAMPLES * 2);
+  let yMin = Infinity;
+  let yMax = -Infinity;
+
+  for (let i = 0; i < SAMPLES; i++) {
+    const theta = (i / SAMPLES) * Math.PI * 2;
+    const dx = Math.cos(theta) * rx;
+    const dy = Math.sin(theta) * ry;
+    const x = cx + dx * cos - dy * sin;
+    const y = cy + dx * sin + dy * cos;
+    lut[i * 2] = x;
+    lut[i * 2 + 1] = y;
+    if (y < yMin) yMin = y;
+    if (y > yMax) yMax = y;
+  }
+
+  const yMid = (yMin + yMax) / 2;
+  const yHalf = Math.max(1, (yMax - yMin) / 2);
+
+  let lap = 0;
+  let manual = 0;
+  let glide = 0;
+  let speed = 1;
+  let hovered = false;
+  let drag = null;
+  let last = performance.now();
+  let raf = 0;
+
+  const sample = (u) => {
+    const f = (((u % 1) + 1) % 1) * SAMPLES;
+    const i0 = Math.floor(f) % SAMPLES;
+    const i1 = (i0 + 1) % SAMPLES;
+    const t = f - Math.floor(f);
+    return [
+      lut[i0 * 2] + (lut[i1 * 2] - lut[i0 * 2]) * t,
+      lut[i0 * 2 + 1] + (lut[i1 * 2 + 1] - lut[i0 * 2 + 1]) * t,
+    ];
+  };
+
+  function render() {
+    const w = root.clientWidth || baseW;
+    const h = root.clientHeight || baseH;
+    const scaleX = w / baseW;
+    const scaleY = h / baseH;
+    const sFit = Math.min(scaleX, scaleY);
+    const p = lap + manual;
+
+    items.forEach((el, i) => {
+      const u = p + i / Math.max(1, items.length);
+      const [x, y] = sample(u);
+      const d = Math.max(-1, Math.min(1, (y - yMid) / yHalf));
+      const weight = (d + 1) / 2;
+      const sc = 1 + FRONT_GROW * weight - BACK_SHRINK * (1 - weight);
+      const op = 1 - BACK_DIM * (1 - weight);
+
+      const sx = (x - cx) * sFit + w / 2 - cardW / 2;
+      const sy = (y - cy) * sFit + h / 2 - cardH / 2;
+      const z = d <= 0 ? 10 + Math.round((d + 1) * 80) : 110 + Math.round(d * 80);
+
+      el.style.width = `${cardW}px`;
+      el.style.height = `${cardH}px`;
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+      el.style.opacity = op.toFixed(3);
+      el.style.zIndex = String(z);
+    });
+  }
+
+  function frame(now) {
+    if (!root.isConnected) {
+      cancelAnimationFrame(raf);
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+
+    const want = hovered ? 0.2 : 1;
+    speed += (want - speed) * (1 - Math.exp(-dt / 0.35));
+    lap += (dt * speed) / duration;
+
+    if (!drag && glide) {
+      manual += glide * dt;
+      glide *= Math.exp(-dt / 0.7);
+      if (Math.abs(glide) < 0.0005) glide = 0;
+    }
+
+    render();
+    raf = requestAnimationFrame(frame);
+  }
+
+  root.addEventListener('pointerenter', () => { hovered = true; });
+  root.addEventListener('pointerleave', () => { hovered = false; });
+
+  root.addEventListener('pointerdown', (e) => {
+    drag = { id: e.pointerId, startX: e.clientX, startManual: manual, moved: false };
+    glide = 0;
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 6) {
+      drag.moved = true;
+      root.setAttribute('data-dragging', '');
+    }
+    manual = drag.startManual + dx / 650;
+  });
+
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    root.removeAttribute('data-dragging');
+    const wasDrag = drag.moved;
+    drag = null;
+    if (wasDrag) {
+      root.dataset.suppressClick = '1';
+      setTimeout(() => delete root.dataset.suppressClick, 180);
+    }
+  };
+  root.addEventListener('pointerup', endDrag);
+  root.addEventListener('pointercancel', endDrag);
+
+  items.forEach((el, i) => {
+    el.addEventListener('click', () => {
+      if (root.dataset.suppressClick) return;
+      const poll = polls[i];
+      if (!poll) return;
+      go(isClosed(poll) ? `#/results/${poll.id}` : `#/poll/${poll.id}`);
+    });
+  });
+
+  render();
+  raf = requestAnimationFrame(frame);
+}
